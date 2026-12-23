@@ -109,7 +109,12 @@ APPKIT_EXPORT NSDefinitionPresentationType const NSDefinitionPresentationTypeDic
 // Legacy ObjC ABI (i386): instance size must stay 0x50, Apple's; the ivars
 // before the extras sit at Apple's offsets. Add new state to the extra
 // struct, never as an ivar.
-@interface NSView : NSResponder <NSAnimatablePropertyContainer, NSUserInterfaceItemIdentification, NSAppearanceCustomization, NSDraggingDestination> {
+@interface NSView : NSResponder <NSAnimatablePropertyContainer, NSUserInterfaceItemIdentification, NSAppearanceCustomization, NSDraggingDestination>
+// The instance variables are AppKit's own. UIKit's UIView is built on this class, and iOS code that subclasses
+// UIView must not see them: names such as _frame or _layer would clash with its own. The runtime places a
+// subclass's instance variables after them either way.
+#if !(TARGET_OS_IPHONE && __OBJC2__ && !defined(DARLING_APPKIT_INTERNAL_BUILD))
+{
     NSRect _frame;
     NSRect _bounds;
     NSView *_superview;
@@ -222,6 +227,7 @@ APPKIT_EXPORT NSDefinitionPresentationType const NSDefinitionPresentationTypeDic
         NSWritingToolsCoordinator *_writingToolsCoordinator;
     NS_EXTRA_IVARS_END(NSView)
 }
+#endif
 
 @property(nullable, retain) NSWritingToolsCoordinator *writingToolsCoordinator API_AVAILABLE(macos(15.2));
 
@@ -292,7 +298,14 @@ APPKIT_EXPORT NSDefinitionPresentationType const NSDefinitionPresentationTypeDic
 
 - (void) scaleUnitSquareToSize: (NSSize) size;
 
+// UIView answers -window with its UIWindow, as on iOS, so iOS code does not see this declaration.
+// -_appKitWindow is the AppKit window of any view.
+#if !TARGET_OS_IPHONE || defined(DARLING_APPKIT_INTERNAL_BUILD)
 @property (nullable, readonly, weak) NSWindow *window;
+#endif
+- (nullable NSWindow *) _appKitWindow;
+// Where display draws the view; the default calls -drawRect:. UIView draws into its layer first.
+- (void) _drawRectForDisplay: (NSRect) rect;
 @property (nullable, readonly, weak) NSView *superview;
 - (BOOL) isDescendantOf: (NSView *) other;
 - (nullable NSView *) ancestorSharedWithView: (NSView *) view;

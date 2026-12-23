@@ -21,6 +21,34 @@
 - (void) setFrame: (NSRect) frame;
 @end
 
+// UIKit's (iOS) attributes past AppKit's: an edge or center measured from a view's layout
+// margins (-[UIView layoutMargins]; UIView is an NSView here).
+enum {
+    DarlingLayoutAttributeLeftMargin = 13,
+    DarlingLayoutAttributeRightMargin,
+    DarlingLayoutAttributeTopMargin,
+    DarlingLayoutAttributeBottomMargin,
+    DarlingLayoutAttributeLeadingMargin,
+    DarlingLayoutAttributeTrailingMargin,
+    DarlingLayoutAttributeCenterXWithinMargins,
+    DarlingLayoutAttributeCenterYWithinMargins,
+};
+
+// -[UIView layoutMargins] (a UIEdgeInsets, laid out as NSEdgeInsets); layout guides and AppKit views have none.
+static NSEdgeInsets layoutMarginsOf(id item) {
+    SEL selector = @selector(layoutMargins);
+    if ([item isKindOfClass:[NSLayoutGuide class]] || ![item respondsToSelector:selector])
+        return NSEdgeInsetsMake(0, 0, 0, 0);
+    NSMethodSignature *signature = [item methodSignatureForSelector:selector];
+    NSInvocation *invocation = [NSInvocation invocationWithMethodSignature:signature];
+    NSEdgeInsets margins = NSEdgeInsetsMake(0, 0, 0, 0);
+    [invocation setSelector:selector];
+    [invocation invokeWithTarget:item];
+    if ([signature methodReturnLength] == sizeof(margins))
+        [invocation getReturnValue:&margins];
+    return margins;
+}
+
 static uint64_t layoutGeneration = 1;
 // The generation of the latest change that was not only an invalidated intrinsic size: a pass that began
 // before it has to be made again.
@@ -379,6 +407,10 @@ private:
 
     // The edges and sizes layout constraints refer to are those of the view's
     // alignment rectangle: the frame less the alignment insets.
+    bool contains(id item) {
+        return item != nil && geometry.find(item) != geometry.end();
+    }
+
     kiwi::Expression attribute(id item, NSInteger attr) {
         auto found = geometry.find(item);
         if (found == geometry.end() || !seen.count(item))
@@ -392,6 +424,24 @@ private:
                 attr = rtl ? NSLayoutAttributeRight : NSLayoutAttributeLeft;
             else
                 attr = rtl ? NSLayoutAttributeLeft : NSLayoutAttributeRight;
+        }
+        if (attr >= DarlingLayoutAttributeLeftMargin && attr <= DarlingLayoutAttributeCenterYWithinMargins) {
+            NSEdgeInsets m = layoutMarginsOf(item);
+            bool rtl = [view userInterfaceLayoutDirection] == NSUserInterfaceLayoutDirectionRightToLeft;
+            if (attr == DarlingLayoutAttributeLeadingMargin)
+                attr = rtl ? DarlingLayoutAttributeRightMargin : DarlingLayoutAttributeLeftMargin;
+            else if (attr == DarlingLayoutAttributeTrailingMargin)
+                attr = rtl ? DarlingLayoutAttributeLeftMargin : DarlingLayoutAttributeRightMargin;
+            switch (attr) {
+            case DarlingLayoutAttributeLeftMargin: return attribute(item, NSLayoutAttributeLeft) + m.left;
+            case DarlingLayoutAttributeRightMargin: return attribute(item, NSLayoutAttributeRight) - m.right;
+            case DarlingLayoutAttributeTopMargin: return attribute(item, NSLayoutAttributeTop) + m.top;
+            case DarlingLayoutAttributeBottomMargin: return attribute(item, NSLayoutAttributeBottom) - m.bottom;
+            case DarlingLayoutAttributeCenterXWithinMargins:
+                return attribute(item, NSLayoutAttributeCenterX) + (m.left - m.right) * 0.5;
+            default:
+                return attribute(item, NSLayoutAttributeCenterY) + (m.top - m.bottom) * 0.5;
+            }
         }
         NSEdgeInsets insets = isGuide ? NSEdgeInsetsMake(0, 0, 0, 0) : [view alignmentRectInsets];
         if (!isGuide) {
@@ -816,6 +866,9 @@ private:
         for (NSUInteger i = 0; i < [constraints count]; i++) {
             NSLayoutConstraint *constraint = [constraints objectAtIndex:i];
             if (![constraint isActive]) continue;
+            // An item that is not in this tree yet: the constraint waits for a layout that includes it.
+            if (!contains([constraint firstItem]) || ([constraint secondItem] && !contains([constraint secondItem])))
+                continue;
             double priority = [constraint priority];
             if (!std::isfinite(priority) || priority <= 0 || priority > NSLayoutPriorityRequired)
                 [NSException raise:NSInvalidArgumentException format:@"Invalid layout priority: %@", constraint];

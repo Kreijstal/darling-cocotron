@@ -3,7 +3,12 @@
 
 CF_IMPLICIT_BRIDGING_ENABLED
 
+// As CTLineRef: SDK consumers get a pointer to const, as in Apple's SDK.
+#ifdef DARLING
 typedef struct __CTFramesetter* CTFramesetterRef;
+#else
+typedef const struct CF_BRIDGED_TYPE(id) __CTFramesetter *CTFramesetterRef;
+#endif
 
 CORETEXT_EXPORT CFTypeID CTFramesetterGetTypeID(void);
 CORETEXT_EXPORT CTFramesetterRef CTFramesetterCreateWithTypesetter(CTTypesetterRef typesetter);

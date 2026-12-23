@@ -18,6 +18,8 @@ add_compile_definitions(
 	# tells the objc API headers to use the generically-typed function declarations for `objc_msgSend` and friends
 	# (Apple really wants people to cast the functions before using them)
 	OBJC_OLD_DISPATCH_PROTOTYPES=1
+	# AppKit itself sees the instance variables and -[NSView window], which NSView.h hides from iOS code
+	DARLING_APPKIT_INTERNAL_BUILD=1
 )
 
 set(OpenGL_GL_PREFERENCE "GLVND")
@@ -1033,6 +1035,28 @@ endif ()
 
 set_source_files_properties(DarlingLayout.mm PROPERTIES LANGUAGE CXX COMPILE_FLAGS "-std=c++14 -fexceptions")
 set_source_files_properties(DarlingLayoutCatch.cpp PROPERTIES COMPILE_FLAGS "-std=c++14 -fexceptions")
+
+# Pocket backend: a phone host's display (Pocket.backend/PocketProtocol.h),
+# selected when DARLING_POCKET_DISPLAY names the host's socket.
+add_backend(Pocket
+	SOURCES
+		Pocket.backend/PocketDisplay.m
+		Pocket.backend/PocketWindow.m
+	INFO_PLIST
+		Pocket.backend/Info.plist
+	DEPENDENCIES
+		objc
+		system
+		CoreFoundation
+		Foundation
+		AppKit
+		Onyx2D
+		CoreGraphics
+)
+target_include_directories(Pocket_backend PRIVATE
+	Pocket.backend
+	${CMAKE_SOURCE_DIR}/src/startup/mldr/elfcalls
+)
 
 # Wayland backend. It is used when a compositor is advertised unless the backend is chosen
 # explicitly (see WaylandBackendSelected()); otherwise AppKit falls through to X11.

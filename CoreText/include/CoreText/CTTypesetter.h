@@ -4,7 +4,12 @@
 
 CF_IMPLICIT_BRIDGING_ENABLED
 
+// As CTLineRef: SDK consumers get a pointer to const, as in Apple's SDK.
+#ifdef DARLING
 typedef struct __CTTypesetter* CTTypesetterRef;
+#else
+typedef const struct CF_BRIDGED_TYPE(id) __CTTypesetter *CTTypesetterRef;
+#endif
 
 // CFNumber: the embedding level (0 left to right, 1 right to left) that
 // overrides the Unicode bidirectional algorithm

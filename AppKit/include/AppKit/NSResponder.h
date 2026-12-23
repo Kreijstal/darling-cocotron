@@ -30,13 +30,17 @@ NS_ASSUME_NONNULL_BEGIN
 #define _NS_SIDE_NSResponder 0, 1,
 // Legacy ObjC ABI (i386): instance size must stay 0x8, Apple's (only
 // _nextResponder, at 0x4). Add new state to the extra struct, never as an ivar.
-@interface NSResponder : NSObject <NSCoding> {
+// The instance variables are hidden from iOS code, as NSView's are (NSView.h).
+@interface NSResponder : NSObject <NSCoding>
+#if !(TARGET_OS_IPHONE && __OBJC2__ && !defined(DARLING_APPKIT_INTERNAL_BUILD))
+{
     id _nextResponder;
     NS_EXTRA_IVARS_BEGIN(NSResponder)
         NSTouchBar *_touchBar;
         NSUserActivity *_userActivity;
     NS_SIDE_IVARS_END(NSResponder)
 }
+#endif
 
 @property (nullable, weak) NSResponder *nextResponder;
 

@@ -357,6 +357,18 @@ static void addSystemFontDirectory(FcConfig *config) {
     FcConfigAppFontAddDir(config, (const FcChar8 *) [hostPath UTF8String]);
 }
 
+// The value of an Info.plist key that names one bundled font or an array of them.
+static void addAppFonts(FcConfig *config, id paths) {
+    if ([paths isKindOfClass: [NSString class]]) {
+        addAppFont(config, paths);
+    } else if ([paths isKindOfClass: [NSArray class]]) {
+        for (id path in paths) {
+            if ([path isKindOfClass: [NSString class]])
+                addAppFont(config, path);
+        }
+    }
+}
+
 FcConfig *O2FontSharedFontConfig() {
     static FcConfig *fontConfig = NULL;
 
@@ -372,15 +384,9 @@ FcConfig *O2FontSharedFontConfig() {
         fontConfig = FcInitLoadConfigAndFonts();
 #endif
 
-        id appFontsPath = [[NSBundle mainBundle]
-                objectForInfoDictionaryKey: @"ATSApplicationFontsPath"];
-        if ([appFontsPath isKindOfClass: [NSString class]]) {
-            addAppFont(fontConfig, appFontsPath);
-        } else if ([appFontsPath isKindOfClass: [NSArray class]]) {
-            for (NSString *path in appFontsPath) {
-                addAppFont(fontConfig, path);
-            }
-        }
+        NSBundle *bundle = [NSBundle mainBundle];
+        addAppFonts(fontConfig, [bundle objectForInfoDictionaryKey:@"ATSApplicationFontsPath"]);
+        addAppFonts(fontConfig, [bundle objectForInfoDictionaryKey:@"UIAppFonts"]);
     }
 
     return fontConfig;
