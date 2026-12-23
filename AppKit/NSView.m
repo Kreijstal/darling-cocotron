@@ -191,7 +191,7 @@ static void invalidateTransform(NSView *self);
     }
     id owner = [_owner anyObject];
     BOOL isView = [owner isKindOfClass:[NSView class]];
-    NSWindow *window = isView ? [owner window] : owner;
+    NSWindow *window = isView ? [owner _appKitWindow] : owner;
     if (owner && _target != nil && _selector != NULL && [_target respondsToSelector:_selector] &&
         !(isView && [owner isHiddenOrHasHiddenAncestor]) && [window isVisible] &&
         ![window isMiniaturized] && [window screen])
@@ -207,7 +207,7 @@ static void invalidateTransform(NSView *self);
     // from outliving that release.
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
     id owner = [_owner anyObject];
-    NSWindow *window = [owner isKindOfClass:[NSView class]] ? [owner window] : owner;
+    NSWindow *window = [owner isKindOfClass:[NSView class]] ? [owner _appKitWindow] : owner;
     NSScreen *screen = [window screen];
     if (screen == nil)
         screen = [NSScreen mainScreen];
@@ -282,7 +282,7 @@ static void postViewMovedInWindow(NSView *view) {
 
     if (view == nil)
         return;
-    if ([source isKindOfClass: [NSView class]] ? ![view isDescendantOf: source] : [view window] != source)
+    if ([source isKindOfClass: [NSView class]] ? ![view isDescendantOf: source] : [view _appKitWindow] != source)
         return;
     _block(view);
 }
@@ -441,6 +441,8 @@ static BOOL viewUsesDefaultNoOpDrawRect(NSView *self) {
     Class cls = object_getClass(self);
     return defaultNSViewDrawRectIMP != NULL &&
            class_getMethodImplementation(cls, @selector(drawRect:)) == defaultNSViewDrawRectIMP &&
+           class_getMethodImplementation(cls, @selector(_drawRectForDisplay:)) ==
+                   class_getMethodImplementation([NSView class], @selector(_drawRectForDisplay:)) &&
            class_getMethodImplementation(cls, @selector(lockFocus)) == defaultNSViewLockFocusIMP &&
            class_getMethodImplementation(cls, @selector(_lockFocusInContext:)) == defaultNSViewLockFocusInContextIMP &&
            class_getMethodImplementation(cls, @selector(unlockFocus)) == defaultNSViewUnlockFocusIMP &&
@@ -1526,6 +1528,15 @@ static NSRect viewRectInSuperview(NSView *view, NSView *superview) {
     return _window;
 }
 
+- (NSWindow *) _appKitWindow {
+    return _window;
+}
+
+// Where display draws the view: a subclass (UIKit's UIView) may draw it elsewhere first.
+- (void) _drawRectForDisplay: (NSRect) rect {
+    [self drawRect: rect];
+}
+
 - (NSView *) superview {
     return _superview;
 }
@@ -1766,7 +1777,7 @@ static NSView *focusRingViewForResponder(NSResponder *responder) {
 // A view shows a focus ring while it has the keyboard focus (or its field editor does) in the key window, unless
 // its focus ring type is NSFocusRingTypeNone, and only if it reports a mask for the ring.
 static BOOL viewShowsFocusRing(NSView *view) {
-    NSWindow *window = [view window];
+    NSWindow *window = [view _appKitWindow];
 
     if (window == nil || [view isHidden] || ![window isKeyWindow])
         return NO;
@@ -1926,7 +1937,7 @@ static void drawViewTreeInContext(NSView *view, CGContextRef port, NSRect rect) 
             CGContextDrawImage(port, [view bounds], layerImg);
             CGImageRelease(layerImg);
         } else {
-            [view drawRect: rect];
+            [view _drawRectForDisplay: rect];
         }
     } @finally {
         [[context focusStack] removeLastObject];
@@ -2230,7 +2241,7 @@ static NSView *validKeyView(NSView *start, BOOL forward) {
 // Fall back to the identity transform when nil has no window so detached view conversions match convertSizeAcrossViews.
 - (NSPoint) convertPoint: (NSPoint) point fromView: (NSView *) viewOrNil {
     NSView *fromView =
-            (viewOrNil != nil) ? viewOrNil : [[self window] _backgroundView];
+            (viewOrNil != nil) ? viewOrNil : [_window _backgroundView];
     CGAffineTransform toWindow =
             (fromView != nil) ? [fromView transformToWindow] : CGAffineTransformIdentity;
     CGAffineTransform fromWindow = [self transformFromWindow];
@@ -2241,7 +2252,7 @@ static NSView *validKeyView(NSView *start, BOOL forward) {
 
 - (NSPoint) convertPoint: (NSPoint) point toView: (NSView *) viewOrNil {
     NSView *toView =
-            (viewOrNil != nil) ? viewOrNil : [[self window] _backgroundView];
+            (viewOrNil != nil) ? viewOrNil : [_window _backgroundView];
     CGAffineTransform toWindow = [self transformToWindow];
     CGAffineTransform fromWindow =
             (toView != nil) ? [toView transformFromWindow] : CGAffineTransformIdentity;
@@ -2278,19 +2289,19 @@ static NSSize convertSizeAcrossViews(NSView *source, NSView *target, NSSize size
 
 - (NSSize) convertSize: (NSSize) size fromView: (NSView *) viewOrNil {
     NSView *fromView =
-            (viewOrNil != nil) ? viewOrNil : [[self window] _backgroundView];
+            (viewOrNil != nil) ? viewOrNil : [_window _backgroundView];
     return convertSizeAcrossViews(fromView, self, size);
 }
 
 - (NSSize) convertSize: (NSSize) size toView: (NSView *) viewOrNil {
     NSView *toView =
-            (viewOrNil != nil) ? viewOrNil : [[self window] _backgroundView];
+            (viewOrNil != nil) ? viewOrNil : [_window _backgroundView];
     return convertSizeAcrossViews(self, toView, size);
 }
 
 - (NSRect) convertRect: (NSRect) rect fromView: (NSView *) viewOrNil {
     NSView *fromView =
-            (viewOrNil != nil) ? viewOrNil : [[self window] _backgroundView];
+            (viewOrNil != nil) ? viewOrNil : [_window _backgroundView];
     CGAffineTransform toWindow =
             (fromView != nil) ? [fromView transformToWindow] : CGAffineTransformIdentity;
     CGAffineTransform fromWindow = [self transformFromWindow];
@@ -2317,7 +2328,7 @@ static NSSize convertSizeAcrossViews(NSView *source, NSView *target, NSSize size
 
 - (NSRect) convertRect: (NSRect) rect toView: (NSView *) viewOrNil {
     NSView *toView =
-            (viewOrNil != nil) ? viewOrNil : [[self window] _backgroundView];
+            (viewOrNil != nil) ? viewOrNil : [_window _backgroundView];
     CGAffineTransform toWindow = [self transformToWindow];
     CGAffineTransform fromWindow =
             (toView != nil) ? [toView transformFromWindow] : CGAffineTransformIdentity;
@@ -2395,7 +2406,7 @@ NSRect _NSAlignRectToPixelGrid(NSRect rect, NSAlignmentOptions options) {
 // Cocotron's backing store has one pixel per point in window coordinates. Without a window
 // there is no backing store, so align in view coordinates.
 - (NSRect) backingAlignedRect: (NSRect) rect options: (NSAlignmentOptions) options {
-    BOOL inWindow = ([self window] != nil);
+    BOOL inWindow = (_window != nil);
     NSRect base = inWindow ? [self convertRect: rect toView: nil] : rect;
     // A flipped view's min-Y edge is the max-Y edge in window coordinates.
     BOOL swapY = inWindow && [self isFlipped];
@@ -3363,7 +3374,7 @@ static BOOL hasNativeSubwindow(NSView *view) {
             [areas removeObjectAtIndex: count];
             [self _trackingAreasChanged];
             if (toolTipArea != nil) {
-                [[self window] _toolTipAreaWasRemoved: toolTipArea];
+                [_window _toolTipAreaWasRemoved: toolTipArea];
                 [toolTipArea release];
             }
             break;
@@ -3390,7 +3401,7 @@ static BOOL hasNativeSubwindow(NSView *view) {
 
     [self _trackingAreasChanged];
     for (NSTrackingArea *area in removed)
-        [[self window] _toolTipAreaWasRemoved: area];
+        [_window _toolTipAreaWasRemoved: area];
 }
 
 - (void) addCursorRect: (NSRect) rect cursor: (NSCursor *) cursor {
@@ -3502,7 +3513,7 @@ static BOOL hasNativeSubwindow(NSView *view) {
 }
 
 - (void) _trackingAreasChanged {
-    [[self window] _invalidateTrackingAreas];
+    [_window _invalidateTrackingAreas];
 }
 
 - (void) addTrackingArea: (NSTrackingArea *) trackingArea {
@@ -3615,7 +3626,7 @@ static char inputContextKey;
     [[self retain] autorelease];
     NSView *removeFrom = [_superview retain];
     moveHooks = moveHooks && removeFrom != nil;
-    NSWindow *window = [[self window] retain];
+    NSWindow *window = [_window retain];
 
     if (moveHooks)
         [self viewWillMoveToSuperview: nil];
@@ -4679,7 +4690,7 @@ static NSView *displayRootView(NSView *view) {
         NSView *target = displayRootView(self);
         if (target != self)
             [target setNeedsDisplayInRect: [self convertRect: [self visibleRect] toView: target]];
-        [[self window] setViewsNeedDisplay: YES];
+        [_window setViewsNeedDisplay: YES];
         [self _setCustomLayerNeedsDisplayInRect: NSZeroRect whole: YES];
         [self _invalidateTextOverhang];
     }
@@ -4721,7 +4732,7 @@ static NSView *displayRootView(NSView *view) {
 
     NS_EXTRA(NSView, self)->_needsDisplay = YES;
     markAncestorsHaveDirtyDescendant(self);
-    [[self window] setViewsNeedDisplay: YES];
+    [_window setViewsNeedDisplay: YES];
     [self _setCustomLayerNeedsDisplayInRect: layerRect whole: NO];
 }
 
@@ -5620,7 +5631,7 @@ static void beginDisplayPass(NSView *self, NSRect rect) {
                         [self updateLayer];
                     }
                     else
-                        [self drawRect: rect];
+                        [self _drawRectForDisplay: rect];
                 } @finally {
                     NSAppearanceEndCurrentDrawing(previousAppearance);
                 }
@@ -5702,7 +5713,7 @@ static void beginDisplayPass(NSView *self, NSRect rect) {
         // flushing will be disabled and this will just mark the window as
         // needing flushing which will happen when all the views have finished
         // being displayed
-        [[self window] flushWindow];
+        [_window flushWindow];
     }
 }
 
@@ -5921,7 +5932,7 @@ static NSAttributedString *pageMark(NSString *text) {
 
 // The window's document's display name, else the window's title.
 - (NSString *) printJobTitle {
-    NSWindow *window = [self window];
+    NSWindow *window = _window;
     NSDocument *document = [[window windowController] document];
     if (document != nil)
         return [document displayName];
@@ -6231,7 +6242,7 @@ static NSAttributedString *pageMark(NSString *text) {
 {
     if ([NSDraggingManager draggingManager] == nil) {
         // The window runs the drag in-process.
-        [[self window] dragImage: image
+        [_window dragImage: image
                               at: location
                           offset: offset
                            event: event
@@ -6394,7 +6405,7 @@ NSRect _NSViewBackingRect(NSView *view, NSRect rect) {
 }
 
 static CGFloat backingScaleFactor(NSView *view) {
-    NSWindow *window = [view window];
+    NSWindow *window = [view _appKitWindow];
     return window != nil ? [window backingScaleFactor] : 1.0;
 }
 
@@ -6807,7 +6818,7 @@ static NSMutableArray *installedViewLayoutGuides(NSView *view, BOOL create) {
 
 - (void) noteFocusRingMaskChanged {
     // Only a view that is drawing a ring has anything to redraw.
-    if (focusRingViewForResponder([[self window] firstResponder]) != self)
+    if (focusRingViewForResponder([_window firstResponder]) != self)
         return;
 
     [self _focusRingStateChanged];
@@ -7520,7 +7531,7 @@ static id anchorForView(NSView *view, Class anchorClass, NSLayoutAttribute attri
         return;
     if (view == self)
         [NSException raise: NSInvalidArgumentException format: @"A view cannot be its own mask view"];
-    if (view != nil && [[view window] contentView] == view)
+    if (view != nil && [[view _appKitWindow] contentView] == view)
         [NSException raise: NSInvalidArgumentException format: @"A mask view cannot be the content view of a window"];
     if ([view superview] != nil)
         [view removeFromSuperview];
