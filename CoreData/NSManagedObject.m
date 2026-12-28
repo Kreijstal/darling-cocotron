@@ -1219,13 +1219,15 @@ static id valueInCacheNode(NSAtomicStoreCacheNode *node, NSPropertyDescription *
         if ([relationship isToMany] && !result)
             result = [NSSet set];
         if (result != nil) {
-            if ([relationship isToMany])
+            if ([relationship isToMany]) {
                 result = [[[NSManagedObjectSet alloc]
                         initWithManagedObjectContext: _context
                                                  set: result
                                              unfired: _state->unfiredSets
                                                  key: propertyName] autorelease];
-            else
+                if ([relationship isOrdered])
+                    result = [NSOrderedSet orderedSetWithArray: [result allObjects]];
+            } else
                 result = [_context objectWithID: result];
         }
 

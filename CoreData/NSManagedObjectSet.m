@@ -48,4 +48,8 @@
                         objectEnumerator: state] autorelease];
 }
 
+- (NSArray *) array {
+    return [self allObjects];
+}
+
 @end
