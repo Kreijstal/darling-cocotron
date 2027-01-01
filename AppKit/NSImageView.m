@@ -208,7 +208,8 @@ static char symbolImageHiddenKey;
 
 
 + (Class) cellClass {
-    return [NSImageCell class];
+    Class registered = [self _registeredCellClassUpTo: [NSImageView class]];
+    return registered != Nil ? registered : [NSImageCell class];
 }
 
 - initWithCoder: (NSCoder *) coder {
